@@ -443,7 +443,6 @@ const rawBody = (req) => new Promise((ok, bad) => {
   req.on('error', bad);
 });
 const jsonBody = async (req) => {
-  if (!/application\/json/i.test(req.headers['content-type'] || '')) throw Object.assign(new Error('Content-Type must be application/json'), { code: 415 });
   const b = await rawBody(req);
   try { return b.length ? JSON.parse(b) : {}; } catch { throw Object.assign(new Error('Invalid JSON'), { code: 400 }); }
 };
@@ -457,6 +456,21 @@ function authorised(req) {
   const given = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '') || String(req.headers['x-api-key'] || '');
   const a = Buffer.from(given), b = Buffer.from(API_TOKEN);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+// Every state-changing request must be exactly application/json (forces a CORS preflight, which we never
+// answer) and must not come from another site. Applies to body-less POSTs like /api/meta/sync too.
+function crossSiteWrite(req) {
+  if (req.method === 'GET' || req.method === 'HEAD') return null;
+  const essence = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (essence !== 'application/json') return { code: 415, error: 'Content-Type must be application/json' };
+  if (req.headers['sec-fetch-site'] === 'cross-site') return { code: 403, error: 'Cross-site request refused' };
+  const origin = req.headers.origin;
+  if (origin && origin !== 'null') {
+    let oh = '';
+    try { oh = new URL(origin).host.toLowerCase(); } catch { return { code: 403, error: 'Bad Origin' }; }
+    if (oh !== String(req.headers.host || '').toLowerCase()) return { code: 403, error: 'Cross-origin request refused' };
+  } else if (origin === 'null') return { code: 403, error: 'Opaque origin refused' };
+  return null;
 }
 function hostAllowed(req) {
   const host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
@@ -493,6 +507,8 @@ http.createServer(async (req, res) => {
 
     if (!p.startsWith('/api/') && p !== '/mcp') return send(res, 404, { error: 'not found' });
     if (!authorised(req)) return send(res, 401, { error: 'unauthorised: send Authorization: Bearer <API_TOKEN>' });
+    const csrf = crossSiteWrite(req);
+    if (csrf) return send(res, csrf.code, { error: csrf.error });
 
     // MCP over HTTP (JSON responses; single message or batch)
     if (p === '/mcp') {
