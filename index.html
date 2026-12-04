@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lead verifier · Torc Infotech</title>
+<link href="https://api.fontshare.com/v2/css?f[]=satoshi@900,700,500,400&display=swap" rel="stylesheet">
+<style>
+/* Torc system: rules not boxes, ink greys tinted toward Torc blue, one accent.
+   60 white + blue-grey dot paper / 30 ink / 10 Torc blue #1a2dd8.
+   Blue sits on the conversion odds (the thing a caller cares about) and the primary action, nowhere else.
+   Red-orange is semantic only: spam and overdue callbacks. */
+:root {
+  --ink: oklch(0.2 0.02 265);
+  --soft: oklch(0.38 0.02 265);
+  --mute: oklch(0.56 0.02 265);
+  --rule: oklch(0.2 0.03 265 / 0.12);
+  --rule-strong: oklch(0.2 0.03 265 / 0.85);
+  --paper: oklch(0.99 0.003 265);
+  --wash: oklch(0.965 0.008 265);
+  --blue: #1a2dd8;
+  --blue-wash: oklch(0.95 0.03 268);
+  --warn: oklch(0.58 0.17 40);
+  --good: oklch(0.52 0.11 155);
+  --r: 10px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: "Satoshi", -apple-system, "Segoe UI", Helvetica, sans-serif;
+  color: var(--soft); font-size: 14px; line-height: 1.5;
+  background-color: var(--paper);
+  background-image: radial-gradient(oklch(0.2 0.03 265 / 0.07) 1px, transparent 1px);
+  background-size: 18px 18px;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+b, strong { color: var(--ink); font-weight: 700; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---------- top bar ---------- */
+header {
+  display: flex; align-items: center; gap: 20px; padding: 14px 24px;
+  border-bottom: 2px solid var(--rule-strong); background: var(--paper);
+}
+header img { height: 22px; }
+header h1 { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+.tally { color: var(--mute); font-size: 13px; }
+.tally b { font-weight: 700; }
+.spacer { flex: 1; }
+.btn {
+  border: 1px solid var(--rule); background: var(--paper); border-radius: 8px;
+  padding: 0 14px; height: 36px; cursor: pointer; font-weight: 500; color: var(--ink);
+  transition: scale 150ms ease-out, background 150ms ease-out;
+}
+.btn:hover { background: var(--wash); }
+.btn:active { scale: 0.97; }
+.btn:focus-visible, .seg button:focus-visible, .row:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 700; }
+.btn.primary:hover { background: oklch(0.42 0.24 268); }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--soft); }
+.btn.ghost:hover { background: var(--wash); }
+.btn.danger { color: var(--warn); }
+.keys { font-size: 12px; color: var(--mute); }
+.keys span { margin-left: 10px; }
+.keys i { font-style: normal; color: var(--ink); font-weight: 700; }
+
+/* ---------- layout ---------- */
+main { display: grid; grid-template-columns: minmax(320px, 400px) 1fr; height: calc(100dvh - 66px); }
+aside { border-right: 1px solid var(--rule); display: flex; flex-direction: column; min-height: 0; background: oklch(0.99 0.003 265 / 0.85); }
+.tabs { display: flex; gap: 4px; padding: 12px 16px; border-bottom: 1px solid var(--rule); }
+.seg button {
+  white-space: nowrap; border: 0; background: transparent; padding: 6px 10px; border-radius: 6px; cursor: pointer; color: var(--mute); font-weight: 500;
+  transition: background 150ms ease-out, color 150ms ease-out;
+}
+.seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.seg button:not([aria-pressed="true"]):hover { background: var(--wash); color: var(--ink); }
+.seg button .c { opacity: 0.6; margin-left: 4px; }
+.queue { overflow-y: auto; flex: 1; }
+.row {
+  display: grid; grid-template-columns: 22px 1fr auto; gap: 4px 12px; align-items: baseline;
+  padding: 12px 16px; border-bottom: 1px solid var(--rule); cursor: pointer; background: transparent; width: 100%; text-align: left; border-left: 0; border-right: 0; border-top: 0;
+}
+.row:hover { background: var(--wash); }
+.row[aria-current="true"] { background: var(--blue-wash); }
+.row .rk { color: var(--mute); font-size: 12px; }
+.row .nm { color: var(--ink); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .co { grid-column: 2; color: var(--mute); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .od { font-weight: 900; font-size: 18px; color: var(--ink); text-align: right; }
+.row .od.hi { color: var(--blue); }
+.row .tag { grid-column: 3; text-align: right; font-size: 12px; color: var(--mute); white-space: nowrap; }
+.tag.spam, .tag.due { color: var(--warn); font-weight: 700; }
+.tag.work { color: var(--mute); }
+.empty { padding: 40px 24px; color: var(--mute); }
+.empty b { display: block; font-size: 16px; margin-bottom: 6px; }
+
+/* ---------- battle card ---------- */
+section.card { overflow-y: auto; padding: 28px clamp(20px, 4vw, 56px) 60px; }
+.card-in { max-width: 860px; animation: enter 220ms ease-out; }
+@keyframes enter { from { opacity: 0; transform: scale(0.985) translateY(4px); } }
+.hero { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: end; padding-bottom: 20px; border-bottom: 2px solid var(--rule-strong); }
+.hero h2 { margin: 0; font-size: clamp(26px, 1rem + 2vw, 38px); line-height: 1.1; font-weight: 900; color: var(--ink); letter-spacing: -0.01em; }
+.hero .sub { margin-top: 6px; color: var(--soft); font-size: 15px; }
+.odds { text-align: right; }
+.odds .big { font-size: clamp(48px, 2rem + 3vw, 72px); font-weight: 900; line-height: 1; color: var(--blue); }
+.odds .big small { font-size: 0.45em; }
+.odds .lbl { color: var(--mute); font-size: 13px; margin-top: 4px; }
+.odds.low .big { color: var(--mute); }
+
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--rule); }
+.stat { padding: 14px 0; }
+.stat + .stat { padding-left: 18px; border-left: 1px solid var(--rule); }
+.stat .k { color: var(--mute); font-size: 12px; }
+.stat .v { color: var(--ink); font-weight: 700; font-size: 17px; }
+.stat .v.spam { color: var(--warn); }
+.stat .v.genuine { color: var(--good); }
+.bar { height: 3px; background: var(--rule); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 100%; background: var(--ink); border-radius: 2px; transform-origin: left; transition: transform 300ms ease-out; }
+
+.contact { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 14px 0; border-bottom: 1px solid var(--rule); }
+.contact a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 0.2em; }
+.contact a:hover { text-decoration-color: var(--ink); }
+.contact .call { font-weight: 700; }
+
+.cols { display: grid; grid-template-columns: 1.15fr 1fr; gap: 0 40px; }
+h3 { font-size: 13px; font-weight: 900; color: var(--ink); margin: 26px 0 0; padding-bottom: 7px; border-bottom: 2px solid var(--rule-strong); }
+.say { font-size: 16px; color: var(--ink); line-height: 1.45; margin: 12px 0; max-width: 62ch; }
+ul.plain { list-style: none; padding: 0; margin: 10px 0 0; }
+ul.plain li { padding: 7px 0; border-bottom: 1px solid var(--rule); }
+ul.plain li:last-child { border-bottom: 0; }
+.flag { color: var(--warn); }
+.ok { color: var(--good); }
+.flag::before { content: "✕  "; font-weight: 700; }
+.ok::before { content: "✓  "; font-weight: 700; }
+.muted { color: var(--mute); }
+.answers dt { color: var(--mute); font-size: 12px; margin-top: 8px; }
+.answers dd { margin: 0; color: var(--ink); }
+.reply { color: var(--soft); margin-top: 4px; }
+
+/* CRM */
+.crm { margin-top: 4px; }
+.field { margin-top: 14px; }
+.field > label { display: block; color: var(--mute); font-size: 12px; margin-bottom: 6px; }
+.seg.status { display: flex; flex-wrap: wrap; gap: 4px; }
+.seg.status button { border: 1px solid var(--rule); }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.quick .btn { height: 30px; font-size: 13px; padding: 0 10px; }
+input[type="datetime-local"], textarea, .in {
+  width: 100%; border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; background: var(--paper);
+  transition: border-color 150ms ease-out;
+}
+input:focus, textarea:focus { outline: none; border-color: var(--blue); }
+textarea { resize: vertical; min-height: 72px; }
+.log li { display: grid; grid-template-columns: 112px 1fr; gap: 10px; }
+.log time { color: var(--mute); font-size: 12px; padding-top: 2px; }
+.foot { display: flex; gap: 8px; margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--rule); }
+
+/* skeleton while verifying (reserve layout, no spinner) */
+.working .big, .working .v { color: transparent !important; background: var(--wash); border-radius: 6px; animation: shimmer 1.2s ease-in-out infinite; }
+@keyframes shimmer { 50% { opacity: 0.55; } }
+.steps { color: var(--mute); margin-top: 10px; }
+
+/* dialogs */
+dialog { border: 0; border-radius: 14px; padding: 0; width: min(640px, 92vw); color: var(--soft);
+  box-shadow: 0 1px 2px oklch(0.2 0.03 265 / 0.08), 0 8px 24px oklch(0.2 0.03 265 / 0.12), 0 24px 60px oklch(0.2 0.03 265 / 0.12); }
+dialog[open] { animation: pop 250ms cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes pop { from { opacity: 0; transform: scale(0.96); } }
+dialog::backdrop { background: oklch(0.2 0.03 265 / 0.28); }
+dialog form { padding: 24px; }
+dialog h2 { margin: 0 0 4px; color: var(--ink); font-size: 20px; font-weight: 900; }
+dialog p { margin: 0 0 8px; color: var(--mute); }
+dialog .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.drop { border: 1.5px dashed var(--rule); border-radius: var(--r); padding: 22px; text-align: center; color: var(--mute); margin: 14px 0; cursor: pointer; transition: border-color 150ms ease-out, background 150ms ease-out; }
+.drop.over, .drop:hover { border-color: var(--blue); background: var(--blue-wash); color: var(--ink); }
+.toast { position: fixed; bottom: 20px; left: 50%; translate: -50% 0; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 8px; font-weight: 500; animation: pop 200ms ease-out; z-index: 9; }
+
+@media (max-width: 860px) {
+  main { grid-template-columns: 1fr; height: auto; }
+  aside { max-height: 45dvh; border-right: 0; border-bottom: 1px solid var(--rule); }
+  .cols { grid-template-columns: 1fr; }
+  .stats { grid-template-columns: 1fr 1fr; }
+  .stat:nth-child(3) { padding-left: 0; border-left: 0; }
+  .keys { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <img src="/logo.svg" alt="Torc Infotech">
+  <h1>Lead verifier</h1>
+  <div class="tally num" id="tally"></div>
+  <div class="spacer"></div>
+  <div class="keys" id="keys"></div>
+  <button class="btn ghost" id="openIcp">ICP and offer</button>
+  <button class="btn primary" id="openImport">Import Meta leads</button>
+</header>
+
+<main>
+  <aside>
+    <div class="tabs seg" id="tabs" role="toolbar" aria-label="Filter leads"></div>
+    <div class="queue" id="queue"></div>
+  </aside>
+  <section class="card" id="card"></section>
+</main>
+
+<dialog id="importDlg">
+  <form method="dialog">
+    <h2>Import Meta leads</h2>
+    <p>Drop the CSV you download from Meta Leads Center or Ads Manager. Any columns work; custom questions are kept.</p>
+    <label class="drop" id="drop">Drop a CSV here, or click to pick a file<input type="file" id="file" accept=".csv,.tsv,.txt" hidden></label>
+    <p>Or paste CSV rows or JSON:</p>
+    <textarea id="paste" rows="6" placeholder="full_name,email,phone_number,company_name,website"></textarea>
+    <p class="muted" style="margin-top:10px">Live leads: POST JSON to <b>/api/leads</b> from Zapier, Make or a Meta webhook.</p>
+    <div class="acts">
+      <button class="btn ghost" value="cancel">Cancel</button>
+      <button class="btn primary" id="doImport" value="default">Verify leads</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="icpDlg">
+  <form method="dialog">
+    <h2>What we sell, and to whom</h2>
+    <p>Every lead is scored against this. A lead from the wrong industry scores low on ICP fit.</p>
+    <div class="field"><label for="sOffer">What we sell</label><textarea id="sOffer" rows="3"></textarea></div>
+    <div class="field"><label for="sIcp">Ideal customer</label><textarea id="sIcp" rows="4"></textarea></div>
+    <div class="field"><label for="sInc">Good-fit keywords (comma separated, used when Claude is off)</label><input class="in" id="sInc"></div>
+    <div class="field"><label for="sExc">Wrong-fit keywords</label><input class="in" id="sExc"></div>
+    <div class="acts">
+      <button class="btn ghost" value="cancel">Cancel</button>
+      <button class="btn" id="saveIcp" value="default">Save</button>
+      <button class="btn primary" id="saveRescore" value="default">Save and re-score all</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const STATUSES = ['New', 'Attempted', 'Connected', 'Qualified', 'Proposal', 'Won', 'Lost'];
+const CLOSED = new Set(['Won', 'Lost']);
+let S = { leads: [], settings: {}, keys: {} };
+let tab = 'next';
+let selected = null;
+let notified = new Set();
+
+// ---------- data ----------
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r.json();
+}
+async function refresh() {
+  S = await api('/api/state');
+  render();
+  const busy = S.leads.some((l) => l.state === 'queued' || l.state === 'verifying');
+  clearTimeout(refresh.t);
+  refresh.t = setTimeout(refresh, busy ? 1500 : 20000);
+}
+
+// ---------- ranking: who to call first ----------
+const isDue = (l) => !!l.nextCall && new Date(l.nextCall) <= new Date() && !CLOSED.has(l.status);
+const isLater = (l) => !!l.nextCall && new Date(l.nextCall) > new Date();
+// 0 overdue callbacks · 1 open leads by odds · 2 callbacks booked for later · 3 won/lost
+const bucket = (l) => CLOSED.has(l.status) ? 3 : isDue(l) ? 0 : isLater(l) ? 2 : 1;
+function ranked(list) {
+  return [...list].sort((a, b) => {
+    const ba = bucket(a), bb = bucket(b);
+    if (ba !== bb) return ba - bb;
+    if (ba === 0 || ba === 2) return new Date(a.nextCall) - new Date(b.nextCall);
+    return (b.odds ?? -1) - (a.odds ?? -1);
+  });
+}
+const TABS = {
+  next: { label: 'Call next', f: (l) => l.verdict !== 'Spam' && !CLOSED.has(l.status) },
+  due: { label: 'Callbacks', f: (l) => l.nextCall && !CLOSED.has(l.status) },
+  all: { label: 'All', f: () => true },
+  spam: { label: 'Spam', f: (l) => l.verdict === 'Spam' },
+  closed: { label: 'Closed', f: (l) => CLOSED.has(l.status) },
+};
+
+// ---------- render ----------
+function fmtAgo(iso) {
+  if (!iso) return '';
+  const s = (Date.now() - new Date(iso)) / 1000, f = s < 0, a = Math.abs(s);
+  const t = a < 60 ? 'now' : a < 3600 ? `${Math.round(a / 60)}m` : a < 86400 ? `${Math.round(a / 3600)}h` : `${Math.round(a / 86400)}d`;
+  return t === 'now' ? 'now' : f ? `in ${t}` : `${t} ago`;
+}
+const fmtDate = (iso) => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+function render() {
+  const L = S.leads;
+  const n = (v) => L.filter((l) => l.verdict === v).length;
+  $('#tally').innerHTML = L.length ? `<b>${L.length}</b> leads · <b>${n('Genuine')}</b> genuine · <b>${n('Suspect')}</b> suspect · <b>${n('Spam')}</b> spam` : '';
+  $('#keys').innerHTML = `Scraper <i>${S.keys.firecrawl ? 'Firecrawl' : 'direct'}</i><span>ICP <i>${S.keys.claude ? 'Claude' : 'keywords'}</i></span>`;
+
+  $('#tabs').innerHTML = Object.entries(TABS).map(([k, t]) =>
+    `<button aria-pressed="${k === tab}" data-tab="${k}">${t.label}<span class="c num">${L.filter(t.f).length}</span></button>`).join('');
+
+  const list = ranked(L.filter(TABS[tab].f));
+  if (!L.length) {
+    $('#queue').innerHTML = `<div class="empty"><b>No leads yet</b>Import the CSV from Meta and every lead gets checked, scraped and ranked by who to call first.</div>`;
+  } else if (!list.length) {
+    $('#queue').innerHTML = `<div class="empty"><b>Nothing here</b>${tab === 'due' ? 'Set a next call time on a lead and it shows up here.' : 'Try another filter.'}</div>`;
+  } else {
+    $('#queue').innerHTML = list.map((l, i) => {
+      const work = l.state !== 'done' && l.state !== 'error';
+      const tag = work ? `<span class="tag work">${l.state === 'queued' ? 'Queued' : 'Checking…'}</span>`
+        : isDue(l) ? `<span class="tag due">Call due ${fmtAgo(l.nextCall)}</span>`
+        : l.verdict === 'Spam' ? `<span class="tag spam">Spam</span>`
+        : isLater(l) && !CLOSED.has(l.status) ? `<span class="tag">Call ${esc(fmtDate(l.nextCall))}</span>`
+        : `<span class="tag">${esc(l.status)} · ${esc(l.verdict || '')}</span>`;
+      return `<button class="row" data-id="${l.id}" aria-current="${l.id === selected}">
+        <span class="rk num">${i + 1}</span>
+        <span class="nm">${esc(l.name || l.email || l.phone)}</span>
+        <span class="od num ${l.odds >= 40 ? 'hi' : ''}">${work ? '' : (l.odds ?? '–') + '%'}</span>
+        <span class="co">${esc([l.company || l.icp?.industry, l.city].filter(Boolean).join(' · ') || l.email || '')}</span>
+        ${tag}
+      </button>`;
+    }).join('');
+  }
+  if (!selected || !L.find((l) => l.id === selected)) selected = list[0]?.id || null;
+  renderCard();
+  remind();
+}
+
+let lastCardKey = '';
+function renderCard() {
+  const l = S.leads.find((x) => x.id === selected);
+  const box = $('#card');
+  if (!l) { box.innerHTML = ''; lastCardKey = ''; return; }
+  // Do not rebuild while the user is typing a note
+  const key = JSON.stringify([l.id, l.state, l.odds, l.status, l.nextCall, l.notes.length, l.calls.length, l.verifiedAt]);
+  if (key === lastCardKey) return;
+  const fresh = !lastCardKey.startsWith(`["${l.id}"`);
+  const draft = $('#note')?.value || '';
+  lastCardKey = key;
+
+  const work = l.state !== 'done' && l.state !== 'error';
+  const icp = l.icp || {};
+  const c = l.checks || { flags: [], good: [] };
+  const phone = (l.phone || '').replace(/[^\d+]/g, '');
+  const wa = phone.replace(/\D/g, '').replace(/^0/, '');
+  const lastCall = l.calls[0];
+  const answers = Object.entries(l.answers || {});
+
+  box.innerHTML = `<div class="card-in ${work ? 'working' : ''}" ${fresh ? '' : 'style="animation:none"'}>
+    <div class="hero">
+      <div>
+        <h2>${esc(l.name || 'Unnamed lead')}</h2>
+        <div class="sub">${esc([l.title, l.company].filter(Boolean).join(', ') || 'No company given')}${l.city ? ` · ${esc(l.city)}` : ''}</div>
+        ${work ? `<div class="steps">${l.state === 'queued' ? 'Waiting in queue' : 'Checking phone and email, scraping the website, scoring ICP fit'}</div>` : ''}
+      </div>
+      <div class="odds ${l.odds < 25 ? 'low' : ''}">
+        <div class="big num">${work ? '00' : l.odds ?? '–'}<small>%</small></div>
+        <div class="lbl">chance to convert</div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="k">Lead is</div><div class="v ${(l.verdict || '').toLowerCase()}">${esc(l.verdict || '–')}</div><div class="bar"><i style="transform:scaleX(${(l.genuine || 0) / 100})"></i></div></div>
+      <div class="stat"><div class="k">ICP fit</div><div class="v num">${icp.icp_score ?? '–'}/100</div><div class="bar"><i style="transform:scaleX(${(icp.icp_score || 0) / 100})"></i></div></div>
+      <div class="stat"><div class="k">Industry</div><div class="v">${esc(icp.industry || '–')}</div></div>
+      <div class="stat"><div class="k">Last call</div><div class="v">${lastCall ? esc(fmtAgo(lastCall.at)) : 'Never'}</div></div>
+    </div>
+
+    <div class="contact">
+      ${l.phone ? `<a class="call" href="tel:${esc(phone)}">Call ${esc(l.phone)}</a><a href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : '<span class="muted">No phone</span>'}
+      ${l.email ? `<a href="mailto:${esc(l.email)}">${esc(l.email)}</a>` : ''}
+      ${l.site?.url ? `<a href="${esc(l.site.url)}" target="_blank" rel="noopener">${esc(new URL(l.site.url).hostname)}</a>` : ''}
+      <span class="muted">Came in ${esc(fmtAgo(l.created))}${l.campaign ? ` from ${esc(l.campaign)}` : ''}</span>
+    </div>
+
+    <div class="cols">
+      <div>
+        <h3>Battle card</h3>
+        ${icp.what_they_do ? `<p class="say" style="font-size:14px;color:var(--soft)">${esc(icp.what_they_do)}</p>` : ''}
+        <p class="say">“${esc(icp.opener || '…')}”</p>
+        ${icp.pain_points?.length ? `<ul class="plain">${icp.pain_points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+        ${icp.objection ? `<h3>If they say</h3><p class="say">“${esc(icp.objection)}”</p><p class="reply">${esc(icp.objection_reply || '')}</p>` : ''}
+        <h3>Why this ICP score</h3>
+        <p class="say" style="font-size:14px;color:var(--soft)">${esc(icp.icp_reason || '…')}${icp.ai_error ? `<br><span class="flag">Claude failed: ${esc(icp.ai_error)}</span>` : ''}</p>
+        <h3>Checks</h3>
+        <ul class="plain">
+          ${c.flags.map((f) => `<li class="flag">${esc(f)}</li>`).join('')}
+          ${c.good.map((f) => `<li class="ok">${esc(f)}</li>`).join('')}
+          ${!c.flags.length && !c.good.length ? '<li class="muted">Running…</li>' : ''}
+        </ul>
+        ${answers.length ? `<h3>Form answers</h3><dl class="answers">${answers.map(([k, v]) => `<dt>${esc(k.replace(/_/g, ' '))}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
+      </div>
+
+      <div class="crm">
+        <h3>Pipeline</h3>
+        <div class="field"><div class="seg status" role="group" aria-label="Status">
+          ${STATUSES.map((s) => `<button aria-pressed="${l.status === s}" data-status="${s}">${s}</button>`).join('')}
+        </div></div>
+
+        <div class="field"><label>Log a call</label>
+          <div class="quick">
+            ${['Connected', 'No answer', 'Busy', 'Wrong number', 'Call back'].map((o) => `<button class="btn" data-call="${o}">${o}</button>`).join('')}
+          </div>
+        </div>
+
+        <div class="field"><label for="next">Next call${l.nextCall ? `, ${isDue(l) ? '<b class="flag" style="font-weight:700">overdue</b>' : esc(fmtAgo(l.nextCall))}` : ''}</label>
+          <input type="datetime-local" id="next" value="${l.nextCall ? toLocal(l.nextCall) : ''}">
+          <div class="quick">
+            <button class="btn" data-in="1h">In 1 hour</button>
+            <button class="btn" data-in="eod">This evening</button>
+            <button class="btn" data-in="tmr">Tomorrow 10am</button>
+            <button class="btn" data-in="wk">Next week</button>
+            ${l.nextCall ? '<button class="btn ghost" data-in="clear">Clear</button>' : ''}
+          </div>
+        </div>
+
+        <div class="field"><label for="note">Note</label>
+          <textarea id="note" placeholder="What did they say? Budget, timeline, who decides"></textarea>
+          <div class="quick"><button class="btn" id="addNote">Add note</button></div>
+        </div>
+
+        <h3>History</h3>
+        <ul class="plain log">
+          ${[...l.notes.map((n) => ({ at: n.at, html: esc(n.text) })), ...l.calls.map((c) => ({ at: c.at, html: `<b>Call:</b> ${esc(c.outcome)}` }))]
+            .sort((a, b) => new Date(b.at) - new Date(a.at))
+            .map((e) => `<li><time>${fmtDate(e.at)}</time><span>${e.html}</span></li>`).join('') || '<li class="muted">No calls or notes yet</li>'}
+        </ul>
+      </div>
+    </div>
+
+    <div class="foot">
+      <button class="btn" data-act="reverify">Verify again</button>
+      <div class="spacer"></div>
+      <button class="btn ghost danger" data-act="delete">Delete lead</button>
+    </div>
+  </div>`;
+  if (draft) $('#note').value = draft;
+}
+function toLocal(iso) { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
+
+// ---------- actions (optimistic) ----------
+async function patch(id, body) {
+  const l = S.leads.find((x) => x.id === id);
+  if (body.status) l.status = body.status;
+  if ('nextCall' in body) l.nextCall = body.nextCall;
+  if (body.note) l.notes.unshift({ at: new Date().toISOString(), text: body.note });
+  if (body.call) l.calls.unshift({ at: new Date().toISOString(), outcome: body.call });
+  render();
+  try { Object.assign(l, await api(`/api/leads/${id}`, { method: 'PATCH', body })); }
+  catch (e) { toast('Could not save: ' + e.message); refresh(); }
+}
+function when(k) {
+  const d = new Date();
+  if (k === '1h') d.setHours(d.getHours() + 1);
+  if (k === 'eod') d.setHours(18, 0, 0, 0);
+  if (k === 'tmr') { d.setDate(d.getDate() + 1); d.setHours(10, 0, 0, 0); }
+  if (k === 'wk') { d.setDate(d.getDate() + 7); d.setHours(10, 0, 0, 0); }
+  return k === 'clear' ? null : d.toISOString();
+}
+
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest('button, .row');
+  if (!t) return;
+  if (t.dataset.tab) { tab = t.dataset.tab; selected = null; return render(); }
+  if (t.classList.contains('row')) { selected = t.dataset.id; lastCardKey = ''; return render(); }
+  const id = selected;
+  if (t.dataset.status) return patch(id, { status: t.dataset.status });
+  if (t.dataset.call) {
+    const l = S.leads.find((x) => x.id === id);
+    const body = { call: t.dataset.call };
+    if (l.status === 'New') body.status = t.dataset.call === 'Connected' ? 'Connected' : 'Attempted';
+    if (t.dataset.call === 'Wrong number') body.status = 'Lost';
+    if (['No answer', 'Busy'].includes(t.dataset.call) && !l.nextCall) body.nextCall = when('eod');
+    if (t.dataset.call === 'Call back' && !l.nextCall) body.nextCall = when('tmr');
+    if (t.dataset.call === 'Connected' || t.dataset.call === 'Wrong number') body.nextCall = l.nextCall && new Date(l.nextCall) > new Date() ? l.nextCall : null;
+    return patch(id, body);
+  }
+  if (t.dataset.in) return patch(id, { nextCall: when(t.dataset.in) });
+  if (t.id === 'addNote') { const v = $('#note').value.trim(); if (!v) return $('#note').focus(); $('#note').value = ''; return patch(id, { note: v }); }
+  if (t.dataset.act === 'reverify') { const l = S.leads.find((x) => x.id === id); l.state = 'queued'; lastCardKey = ''; render(); await api(`/api/leads/${id}/verify`, { method: 'POST' }); return refresh(); }
+  if (t.dataset.act === 'delete') { if (!confirm('Delete this lead and its notes?')) return; S.leads = S.leads.filter((x) => x.id !== id); selected = null; render(); await api(`/api/leads/${id}`, { method: 'DELETE' }); }
+  if (t.id === 'openImport') { $('#importDlg').showModal(); }
+  if (t.id === 'openIcp') {
+    $('#sOffer').value = S.settings.offer || ''; $('#sIcp').value = S.settings.icp || '';
+    $('#sInc').value = S.settings.include || ''; $('#sExc').value = S.settings.exclude || '';
+    $('#icpDlg').showModal();
+  }
+  if (t.id === 'saveIcp' || t.id === 'saveRescore') {
+    await api('/api/settings', { method: 'POST', body: { offer: $('#sOffer').value, icp: $('#sIcp').value, include: $('#sInc').value, exclude: $('#sExc').value } });
+    if (t.id === 'saveRescore') { await api('/api/reverify', { method: 'POST' }); toast('Re-scoring every lead'); } else toast('Saved');
+    refresh();
+  }
+  if (t.id === 'doImport') {
+    const rows = parseInput($('#paste').value);
+    if (!rows.length) { e.preventDefault(); return toast('Paste rows or drop a CSV first'); }
+    await sendRows(rows);
+    $('#paste').value = '';
+  }
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'next') patch(selected, { nextCall: e.target.value ? new Date(e.target.value).toISOString() : null });
+  if (e.target.id === 'file' && e.target.files[0]) readFile(e.target.files[0]);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, textarea')) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.id === 'note') $('#addNote').click(); return; }
+  if (e.key !== 'j' && e.key !== 'k') return;
+  const rows = [...document.querySelectorAll('.row')];
+  const i = rows.findIndex((r) => r.dataset.id === selected);
+  const next = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'j' ? 1 : -1)))];
+  if (next) { selected = next.dataset.id; lastCardKey = ''; render(); next.scrollIntoView({ block: 'nearest' }); }
+});
+
+// ---------- import ----------
+const drop = $('#drop');
+['dragover', 'dragenter'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('over')));
+drop.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]); });
+
+async function readFile(f) {
+  const buf = new Uint8Array(await f.arrayBuffer());
+  // Meta's Leads Center export is UTF-16 LE with tabs; Ads Manager is UTF-8 CSV
+  const utf16 = (buf[0] === 0xff && buf[1] === 0xfe) || (buf.length > 3 && buf[1] === 0 && buf[3] === 0);
+  const text = new TextDecoder(utf16 ? 'utf-16le' : 'utf-8').decode(buf).replace(/^﻿/, '');
+  const rows = parseInput(text);
+  if (!rows.length) return toast('No rows found in that file');
+  $('#importDlg').close();
+  await sendRows(rows);
+}
+async function sendRows(rows) {
+  const r = await api('/api/leads', { method: 'POST', body: { leads: rows } });
+  toast(`${r.added} leads added, verifying now`);
+  tab = 'all'; selected = null;
+  refresh();
+}
+function parseInput(text) {
+  text = text.trim();
+  if (!text) return [];
+  if (text[0] === '[' || text[0] === '{') { try { return [].concat(JSON.parse(text)); } catch {} }
+  const first = text.split('\n')[0];
+  const delim = (first.match(/\t/g) || []).length > (first.match(/,/g) || []).length ? '\t' : ',';
+  const rows = [];
+  let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === delim) { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  row.push(cell); rows.push(row);
+  const [head, ...body] = rows.filter((r) => r.some((c) => c.trim()));
+  if (!head) return [];
+  return body.map((r) => Object.fromEntries(head.map((h, i) => [h.trim(), (r[i] || '').trim()])));
+}
+
+// ---------- reminders ----------
+function remind() {
+  const due = S.leads.filter(isDue);
+  document.title = due.length ? `(${due.length}) Lead verifier · Torc Infotech` : 'Lead verifier · Torc Infotech';
+  for (const l of due) {
+    const k = l.id + l.nextCall;
+    if (notified.has(k)) continue;
+    notified.add(k);
+    if ('Notification' in window && Notification.permission === 'granted') new Notification(`Call ${l.name || 'lead'} now`, { body: [l.company, l.phone].filter(Boolean).join(' · ') });
+  }
+}
+document.addEventListener('click', () => { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }, { once: true });
+setInterval(render, 60000);
+
+function toast(msg) {
+  document.querySelector('.toast')?.remove();
+  const t = Object.assign(document.createElement('div'), { className: 'toast', textContent: msg });
+  document.body.append(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+refresh().catch((e) => { $('#queue').innerHTML = `<div class="empty"><b>Server not running</b>Start it with node server.mjs. ${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>

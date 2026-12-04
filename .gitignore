@@ -1,0 +1,6 @@
+data/
+.claude/
+sample-meta-leads.csv
+.DS_Store
+node_modules/
+.env
