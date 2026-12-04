@@ -10,8 +10,8 @@
     "start": "node server.mjs",
     "dev": "node --watch server.mjs",
     "mcp": "node mcp.mjs",
-    "test": "NO_DOTENV=1 node --test --test-concurrency=1 tests/",
-    "test:network": "NO_DOTENV=1 NETWORK=1 node --test --test-concurrency=1 tests/",
+    "test": "NO_DOTENV=1 node --test --test-concurrency=1 tests/*.test.mjs",
+    "test:network": "NO_DOTENV=1 NETWORK=1 node --test --test-concurrency=1 tests/*.test.mjs",
     "check": "node --check server.mjs && node --check mcp.mjs && for f in lib/*.mjs; do node --check $f || exit 1; done"
   }
 }
