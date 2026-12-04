@@ -17,7 +17,7 @@ import { makeTools, toOpenAi, handleMcp, STATUSES } from './lib/tools.mjs';
 
 const env = process.env;
 const DIR = path.dirname(fileURLToPath(import.meta.url));
-const DATA = path.join(DIR, 'data');
+const DATA = path.resolve(env.DATA_DIR || path.join(DIR, 'data')); // tests point this at a temp folder
 const LEADS_FILE = path.join(DATA, 'leads.json');
 const SETTINGS_FILE = path.join(DATA, 'settings.json');
 const PORT = Number(env.PORT || 4317);

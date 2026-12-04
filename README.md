@@ -7,7 +7,9 @@ Checks every Meta lead-form submission, scrapes the lead's website, scores ICP f
     cp .env.example .env     # fill in what you use; all of it is optional
     node server.mjs          # then open http://localhost:4317
 
-Needs Node 20.12 or newer. No npm install. Data is saved in `data/`.
+Needs Node 22 or newer. No npm install. Data is saved in `data/`. To try it, import `fixtures/sample-leads.csv` (fictional leads).
+
+Developing on it? Read [DEVELOPING.md](DEVELOPING.md) for the code map, how a lead flows, how to add tools or providers, and the security rules. `npm test` runs the suite.
 
 ## Getting leads in
 

@@ -1,0 +1,19 @@
+{
+  "id": "900000000000001",
+  "created_time": "2026-12-04T09:10:00+0000",
+  "ad_id": "300000000000001",
+  "ad_name": "Ad 3",
+  "adset_name": "India founders",
+  "campaign_name": "GTM Dec",
+  "form_id": "200000000000001",
+  "platform": "ig",
+  "is_organic": false,
+  "field_data": [
+    { "name": "full_name", "values": ["Asha Example"] },
+    { "name": "email", "values": ["asha@example.com"] },
+    { "name": "phone_number", "values": ["+12025550199"] },
+    { "name": "company_name", "values": ["Example Labs"] },
+    { "name": "job_title", "values": ["Founder"] },
+    { "name": "what_is_your_monthly_budget?", "values": ["1-2 lakh"] }
+  ]
+}
