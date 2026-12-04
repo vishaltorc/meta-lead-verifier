@@ -44,7 +44,10 @@ header {
   border-bottom: 2px solid var(--rule-strong); background: var(--paper);
 }
 header img { height: 22px; }
-header h1 { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+header h1 { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+header .btn { white-space: nowrap; }
+@media (max-width: 1180px) { .keys { display: none; } }
+@media (max-width: 960px) { .tally { display: none; } }
 .tally { color: var(--mute); font-size: 13px; }
 .tally b { font-weight: 700; }
 .spacer { flex: 1; }
@@ -193,6 +196,7 @@ dialog .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2
   <div class="spacer"></div>
   <div class="keys" id="keys"></div>
   <button class="btn ghost" id="openIcp">ICP and offer</button>
+  <button class="btn" id="syncMeta" hidden>Sync from Meta</button>
   <button class="btn primary" id="openImport">Import Meta leads</button>
 </header>
 
@@ -246,8 +250,17 @@ let selected = null;
 let notified = new Set();
 
 // ---------- data ----------
-async function api(path, opts = {}) {
-  const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
+async function api(path, opts = {}, retried) {
+  const token = localStorage.getItem('lv_token');
+  const r = await fetch(path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (r.status === 401 && !retried) {
+    const t = prompt('This verifier needs its API token (the API_TOKEN the server was started with):');
+    if (t) { localStorage.setItem('lv_token', t.trim()); return api(path, opts, true); }
+  }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
   return r.json();
 }
@@ -293,7 +306,9 @@ function render() {
   const L = S.leads;
   const n = (v) => L.filter((l) => l.verdict === v).length;
   $('#tally').innerHTML = L.length ? `<b>${L.length}</b> leads · <b>${n('Genuine')}</b> genuine · <b>${n('Suspect')}</b> suspect · <b>${n('Spam')}</b> spam` : '';
-  $('#keys').innerHTML = `Scraper <i>${S.keys.firecrawl ? 'Firecrawl' : 'direct'}</i><span>ICP <i>${S.keys.claude ? 'Claude' : 'keywords'}</i></span>`;
+  const llm = S.keys.llm ? S.keys.llmLabel.split(' · ')[0] : S.keys.llmLabel?.startsWith('error') ? 'LLM error' : 'keywords';
+  $('#keys').innerHTML = `Scraper <i>${S.keys.firecrawl ? 'Firecrawl' : 'direct'}</i><span title="${esc(S.keys.llmLabel)}">ICP <i>${esc(llm)}</i></span><span>Meta <i>${S.keys.meta ? (S.meta ? 'synced ' + esc(fmtAgo(S.meta.at)) : 'on') : 'off'}</i></span>`;
+  $('#syncMeta').hidden = !S.keys.meta;
 
   $('#tabs').innerHTML = Object.entries(TABS).map(([k, t]) =>
     `<button aria-pressed="${k === tab}" data-tab="${k}">${t.label}<span class="c num">${L.filter(t.f).length}</span></button>`).join('');
@@ -479,6 +494,17 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.act === 'reverify') { const l = S.leads.find((x) => x.id === id); l.state = 'queued'; lastCardKey = ''; render(); await api(`/api/leads/${id}/verify`, { method: 'POST' }); return refresh(); }
   if (t.dataset.act === 'delete') { if (!confirm('Delete this lead and its notes?')) return; S.leads = S.leads.filter((x) => x.id !== id); selected = null; render(); await api(`/api/leads/${id}`, { method: 'DELETE' }); }
   if (t.id === 'openImport') { $('#importDlg').showModal(); }
+  if (t.id === 'syncMeta') {
+    t.disabled = true; t.textContent = 'Syncing…';
+    try {
+      const r = await api('/api/meta/sync', { method: 'POST', body: {} });
+      toast(r.added ? `${r.added} new leads from ${r.forms} forms` : `No new leads in ${r.forms} forms`);
+      if (r.errors?.length) console.warn(r.errors);
+      if (r.added) { tab = 'all'; selected = null; }
+    } catch (err) { toast(err.message); }
+    t.disabled = false; t.textContent = 'Sync from Meta';
+    return refresh();
+  }
   if (t.id === 'openIcp') {
     $('#sOffer').value = S.settings.offer || ''; $('#sIcp').value = S.settings.icp || '';
     $('#sInc').value = S.settings.include || ''; $('#sExc').value = S.settings.exclude || '';
